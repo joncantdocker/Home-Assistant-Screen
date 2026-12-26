@@ -1,0 +1,186 @@
+# Board: ESP32-2424S012 Round CYD 1.28" (Guition)
+# One value per page, swipe left/right to change page.
+# The pages are chosen in Home Assistant with the "Puck display pages" blueprint.
+# Install this same file on every screen.
+
+esphome:
+  # Each screen adds part of its hardware address, e.g. puck-display-a1b2c3
+  name: puck-display
+  # The blueprint relies on this matching "name", apart from spaces and capitals
+  friendly_name: Puck display
+  name_add_mac_suffix: true
+
+esp32:
+  variant: esp32c3
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  encryption:
+    key:
+  actions:
+    # Replaces every page. The three lists are matched up by position.
+    - action: set_pages
+      variables:
+        titles: string[]
+        values: string[]
+        units: string[]
+      then:
+        - lambda: |-
+            id(page_titles).assign(titles.begin(), titles.end());
+            id(page_values).assign(values.begin(), values.end());
+            id(page_units).assign(units.begin(), units.end());
+            const int count = std::min({titles.size(), values.size(), units.size()});
+            id(page_titles).resize(count);
+            if (id(page_index) >= count) id(page_index) = 0;
+        - component.update: screen
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  # Setup hotspot if Wi-Fi fails, named after the screen
+  ap:
+    password: "puck-setup"
+
+captive_portal:
+
+binary_sensor:
+  # The blueprint uses this to resend the pages after a reconnect
+  - platform: status
+    name: Status
+
+globals:
+  - id: page_titles
+    type: std::vector<std::string>
+  - id: page_values
+    type: std::vector<std::string>
+  - id: page_units
+    type: std::vector<std::string>
+  - id: page_index
+    type: int
+    initial_value: "0"
+  - id: touch_start_x
+    type: int
+    initial_value: "0"
+  - id: touch_last_x
+    type: int
+    initial_value: "0"
+
+spi:
+  clk_pin: GPIO6
+  mosi_pin: GPIO7
+
+i2c:
+  sda: GPIO4
+  scl: GPIO5
+  scan: false
+
+output:
+  - platform: ledc
+    id: backlight_output
+    pin: GPIO3
+
+light:
+  - platform: monochromatic
+    name: Backlight
+    output: backlight_output
+    restore_mode: RESTORE_DEFAULT_ON
+
+touchscreen:
+  - platform: cst816
+    interrupt_pin: GPIO0
+    reset_pin: GPIO1
+    skip_probe: true
+    on_touch:
+      - lambda: |-
+          id(touch_start_x) = touch.x;
+          id(touch_last_x) = touch.x;
+    on_update:
+      - lambda: |-
+          for (const auto &point : touches) id(touch_last_x) = point.x;
+    on_release:
+      - lambda: |-
+          const int count = id(page_titles).size();
+          const int moved = id(touch_last_x) - id(touch_start_x);
+          if (count < 2 || std::abs(moved) < 40) return;
+          // Swiping left shows the next page
+          id(page_index) = (id(page_index) + (moved < 0 ? 1 : count - 1)) % count;
+          id(screen).update();
+
+font:
+  - file: "gfonts://Roboto@500"
+    id: font_value
+    size: 68
+    bpp: 4
+  - file: "gfonts://Roboto@500"
+    id: font_value_small
+    size: 36
+    bpp: 4
+    glyphsets: [GF_Latin_Core]
+  - file: "gfonts://Roboto"
+    id: font_text
+    size: 22
+    bpp: 4
+    glyphsets: [GF_Latin_Core]
+
+display:
+  - platform: mipi_spi
+    id: screen
+    model: ESP32-2424S012
+    buffer_size: 25%
+    update_interval: never
+    lambda: |-
+      const Color title_color(0x40, 0xC4, 0xFF);
+      const Color unit_color(0xA0, 0xA0, 0xA0);
+      const int count = id(page_titles).size();
+
+      if (count == 0) {
+        it.print(120, 105, id(font_text), title_color, TextAlign::CENTER, "Waiting for");
+        it.print(120, 135, id(font_text), title_color, TextAlign::CENTER, "Home Assistant");
+        // Shows which screen this is when setting up several
+        it.print(120, 180, id(font_text), unit_color, TextAlign::CENTER, App.get_name().c_str());
+        return;
+      }
+
+      const int page = id(page_index);
+      const std::string &title = id(page_titles)[page];
+      const std::string &value = id(page_values)[page];
+
+      // Long titles are split over two lines to stay inside the round screen
+      size_t split = std::string::npos;
+      if (title.size() > 16) {
+        split = title.rfind(' ', title.size() / 2 + 3);
+        if (split == std::string::npos) split = title.find(' ');
+      }
+      if (split == std::string::npos) {
+        it.print(120, 55, id(font_text), title_color, TextAlign::CENTER, title.c_str());
+      } else {
+        it.print(120, 42, id(font_text), title_color, TextAlign::CENTER, title.substr(0, split).c_str());
+        it.print(120, 68, id(font_text), title_color, TextAlign::CENTER, title.substr(split + 1).c_str());
+      }
+
+      int x, y, width, height;
+      it.get_text_bounds(120, 120, value.c_str(), id(font_value), TextAlign::CENTER, &x, &y, &width, &height);
+      auto *value_font = width <= 215 ? id(font_value) : id(font_value_small);
+      it.print(120, 120, value_font, TextAlign::CENTER, value.c_str());
+
+      it.print(120, 172, id(font_text), unit_color, TextAlign::CENTER, id(page_units)[page].c_str());
+
+      if (count > 1 && count <= 12) {
+        for (int i = 0; i < count; i++) {
+          const int dot_x = 120 - (count - 1) * 6 + i * 12;
+          if (i == page) {
+            it.filled_circle(dot_x, 210, 4);
+          } else {
+            it.filled_circle(dot_x, 210, 2, unit_color);
+          }
+        }
+      } else if (count > 12) {
+        it.printf(120, 210, id(font_text), unit_color, TextAlign::CENTER, "%d/%d", page + 1, count);
+      }

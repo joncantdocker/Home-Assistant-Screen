@@ -1,0 +1,90 @@
+blueprint:
+  name: Puck display pages
+  description: >-
+    Shows one value per page on the round ESPHome display. Swipe the screen to
+    change page. Create one automation for each screen.
+  domain: automation
+  input:
+    status_sensor:
+      name: Screen status sensor
+      description: The "Status" entity of the display device.
+      selector:
+        entity:
+          filter:
+            - integration: esphome
+              domain: binary_sensor
+              device_class: connectivity
+    entities:
+      name: Pages
+      description: Each entity becomes one page, in this order.
+      selector:
+        entity:
+          multiple: true
+          reorder: true
+          filter:
+            - domain:
+                - sensor
+                - number
+                - input_number
+                - counter
+    titles:
+      name: Custom titles (optional)
+      description: >-
+        In the same order as the pages. Enter - to keep an entity's own name.
+      default: []
+      selector:
+        text:
+          multiple: true
+
+mode: restart
+
+triggers:
+  - trigger: state
+    entity_id: !input entities
+  - trigger: state
+    entity_id: !input status_sensor
+    to: "on"
+  - trigger: homeassistant
+    event: start
+  # Sends the pages as soon as this automation is saved
+  - trigger: event
+    event_type: automation_reloaded
+
+conditions:
+  - condition: state
+    entity_id: !input status_sensor
+    state: "on"
+
+actions:
+  # With "mode: restart", this merges bursts of changes into one update
+  - delay:
+      milliseconds: 500
+  - variables:
+      entities: !input entities
+      titles: !input titles
+      status_sensor: !input status_sensor
+      # The screen's ESPHome name, which is unaffected by renaming it in Home Assistant
+      device_name: "{{ device_attr(status_sensor, 'name') | slugify }}"
+  - action: "esphome.{{ device_name }}_set_pages"
+    data:
+      titles: >-
+        {% set out = namespace(items=[]) %}
+        {% for entity in entities %}
+          {% set custom = titles[loop.index0] if loop.index0 < titles | count else '-' %}
+          {% set name = state_attr(entity, 'friendly_name') or entity %}
+          {% set out.items = out.items + [name if custom in ['', '-'] else custom] %}
+        {% endfor %}
+        {{ out.items }}
+      values: >-
+        {% set out = namespace(items=[]) %}
+        {% for entity in entities %}
+          {% set value = states(entity, rounded=True) if has_value(entity) else '--' %}
+          {% set out.items = out.items + [value] %}
+        {% endfor %}
+        {{ out.items }}
+      units: >-
+        {% set out = namespace(items=[]) %}
+        {% for entity in entities %}
+          {% set out.items = out.items + [state_attr(entity, 'unit_of_measurement') or ''] %}
+        {% endfor %}
+        {{ out.items }}
