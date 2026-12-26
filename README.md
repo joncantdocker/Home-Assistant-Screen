@@ -19,10 +19,12 @@ It should open a webpage at `localhost:6052` where you can manage your ESPHome d
 
    > **Note:** The screens only use 2.4 GHz Wi-Fi.
 
-2. Open the editor (the text editor is on the right). Replace everything in it with the contents of the `puck-firmware.yaml` file.
+2. Open the editor (the text editor is on the right). Replace everything in it with the contents of the yaml file here:
+
+   <https://github.com/joncantdocker/Home-Assistant-Screen/blob/main/esphome/puck-firmware.yaml>
 
 <img width="2152" height="1157" alt="Screenshot 2026-12-26 164344" src="https://github.com/user-attachments/assets/729d0744-044f-44a6-9c52-a9d21247e5e2" />
-   
+
 3. Navigate to line 23 and click on `key:`.
 
 <img width="1640" height="387" alt="Screenshot 2026-12-26 1644152" src="https://github.com/user-attachments/assets/8b3052ce-4fd2-4894-8d57-aaabcd770436" />
@@ -48,7 +50,7 @@ It should open a webpage at `localhost:6052` where you can manage your ESPHome d
 1. Go to **Settings > Devices & services**. Select **ESPHome** and click the plus. Enter the host IP and key that you saved earlier when asked.
 2. Go to **Settings > Automations & scenes > Blueprints** and press **Import Blueprint**. Use this URL, which is my config code:
 
-   <https://gist.github.com/joncantdocker/34c3a5fb14b91339c0edaab07c15489a#file-puck_display-yaml>
+   <https://github.com/joncantdocker/Home-Assistant-Screen/blob/main/homeassistant/puck_display.yaml>
 
 3. Click the three dots and click **Create Automation**.
 
